@@ -164,6 +164,15 @@
       "entity": "Kraken"
     },
     {
+      "address": "0xe19ed11103265687a351662aab588a890ec598b4",
+      "chain": "base",
+      "label": "Kraken (0xE19)",
+      "category": "cex",
+      "source": "added 2026-11-28",
+      "logo": "kraken",
+      "entity": "Kraken"
+    },
+    {
       "address": "0x4e3ae00e8323558fa5cac04b152238924aa31b60",
       "chain": "base",
       "label": "MEXC (0x4e3)",
