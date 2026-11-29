@@ -29,6 +29,7 @@ Order of the run
   6. top holders    ONCE A DAY (RANKING_EVERY_HOURS, 24 by default; always on the very first run): governance read + ranking =
                     balances + bonds (Base), written to holders / bonds for the same Base block as everything else. The other runs
                     keep the published table untouched, with its own date ("updated Xh ago")
+  6b. clusters      wallets fed by one wallet through plain transfers, rebuilt every CLUSTERS_EVERY_HOURS (6): never blocks the run
   7. checks         alignment of every table, then the run is recorded and published
 
 Not in this run: the very first backfill of a chain, and a long catch-up after days offline. Those keep their own commands
@@ -45,7 +46,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg2
 import psycopg2.extras
 
-from . import config, db, enrich as enrich_mod, entities as entities_mod, holders as holders_mod, tokens as tokens_mod
+from . import clusters as clusters_mod, config, db, enrich as enrich_mod, entities as entities_mod, holders as holders_mod, tokens as tokens_mod
 from .ccip import bridge_report, ccip_backlog, ccip_sync
 from .multicall import SEL_BALANCE_OF, call_address, dec_uint, multicall
 from .registry import Registry
@@ -448,6 +449,15 @@ def run_unified(conn, chains_list: list[config.Chain], clients: dict, reg: Regis
         log(f"Top Holders table: kept as published ({why})")
         summary["holders"] = {"rebuilt": False, "reason": why}
     tick("top holders")
+
+    # 6b. clusters (wallets fed by one wallet): rebuilt every few hours; a failure is only logged, it never blocks the publication ---
+    try:
+        summary["clusters"] = clusters_mod.update(conn, log, tx_now)
+    except Exception as e:  # noqa: BLE001 - the clusters are a view on top of the transfers, never part of the alignment
+        conn.rollback()
+        summary["clusters"] = {"rebuilt": False, "error": type(e).__name__}
+        log(f"Clusters: not rebuilt ({type(e).__name__}); the published ones are kept")
+    tick("clusters")
 
     # 7. alignment checks, record, done -------------------------------------------------------------------------------
     for text in structural_checks(conn, chains, targets, balances, tx_now, ranking_done=due):
