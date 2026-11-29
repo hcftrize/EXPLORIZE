@@ -42,7 +42,7 @@ Repository secrets (**Settings > Secrets and variables > Actions**):
 | **Explorize backfill** | One-off full history of the 4 chains in parallel. Resumable: run it again if it stops. Needs an archive node (dRPC Pay As You Go). |
 | **Explorize sync** | Transfers only. Used for the first sync and for catching up after a long stop; the unified update does this step by itself in normal life. |
 | **Explorize market layer** | Turns the synced transfers into trades and liquidity moves (`enrich`), photographs the pools (`snapshot`), finds unlisted RIZE pools (`discover`), reconciles the bridges with the Chainlink CCIP API (`ccip`, `ccip-gaps`), repairs crashed transactions (`repair`) and prints a `report`. Resumable. Used for big catch-ups; the unified update does the same work in small steps. |
-| **Explorize fix labels** | Corrects the past after a label change: re-reads only the transactions you point at (review queue, a new pool, a router, a flag, a list of hashes; or, after a change of the reading code, the transactions with liquidity moves that the current reading can change and an older reading stored: `lp_txs`, and trades priced far from their day's median: `outliers`; both resumable) and rewrites their trades and review rows. `dry_run` first. See `labels/WORKFLOW.md`. |
+| **Explorize fix labels** | Corrects the past after a label change: re-reads only the transactions you point at (review queue, a new pool, a router, a flag, a list of hashes; or, after a change of the reading code, the transactions with liquidity moves that the current reading can change and an older reading stored: `lp_txs`, trades priced far from their day's median: `outliers`, and multi-step routes / zaps: `routes`; all resumable) and rewrites their trades and review rows. `dry_run` first. See `labels/WORKFLOW.md`. |
 | **Explorize holders** | Full rebuild of the Top Holders ranking, by hand. The unified update already rebuilds it once a day. |
 | **Explorize verify** | Supply integrity check and per-chain status (also balances against `balanceOf()`). Do not run it during a sync. |
 | Explorize balance, inspect, market check, governance check | Read-only diagnostics (a balance at chosen blocks, window-width comparison, how a transaction is read, the governance contract). They write nothing. |
@@ -151,6 +151,7 @@ When a run is blocked, the reason is written as one line in `anomalies/ANOMALIES
 | What | When | How |
 |---|---|---|
 | Names, logos, pools, venues from `labels/*.json` | Reloaded at **every** run | Copied into `labels`, `pools`, `venues`, `tokens`; the API joins names at read time, so a new name shows everywhere, past included, at the next run. |
+| Clusters | Every 6 hours (`CLUSTERS_EVERY_HOURS`) | Inside the unified run, after step 6 (never blocks). Rebuilt whole by `indexer/clusters.py`; a manual rebuild is `python -m indexer clusters`. |
 | Top Holders table | Once a day | Inside the unified run (step 6). A full manual rebuild is the workflow **Explorize holders**. |
 | Pool balance photos | Once an hour | Inside step 3. |
 | Fixing the past after a label change | When you decide | Workflow **Explorize fix labels** (see `labels/WORKFLOW.md`): re-reads only the transactions you point at. It writes each batch under the same lock as the unified run, so the two never write the same rows at once. |
@@ -173,6 +174,7 @@ When a run is blocked, the reason is written as one line in `anomalies/ANOMALIES
 | `holder_balances` | Live balance of every address, read on-chain at the synced block (not displayed) | unified | supply/balance checks |
 | `holders`, `holders_meta`, `bonds` | Top Holders ranking, its date and block, and every governance bond | unified, holders | holders, wallet APIs |
 | `entity_holdings`, `entity_members` | The Entities tab: what each known entity (Kraken, MEXC, Aerodrome…) holds, all its addresses added up, and the addresses behind each | unified, holders (same transaction as `holders`) | holders API (`view=entities`, `view=entity`) |
+| `clusters`, `cluster_wallets`, `clusters_meta` | Clusters: groups of wallets fed by one wallet through plain RIZE transfers (>= 1,000 RIZE, TX events only; exchanges, pools, routers and other labelled venues never link wallets). Named after the member with the most RIZE moved to/from exchanges (`Cluster 0x8bf`) | unified (`clusters.py`) | analysis, clusters, group APIs |
 | `unified_runs` | Journal of every unified run (ok or failed, summary) | unified | status API (« last update ») |
 | `prices_hourly` | Reserved for a price history, not used yet | — | — |
 
@@ -243,12 +245,13 @@ Everything is started with `python -m indexer <command>`; `__main__.py` is the f
 | `venues.py` | Adapters for the venues that are not « one pool = one contract »: Uniswap V4 and PancakeSwap Infinity (pool ids inside a manager contract), DODO private pools, RFQ market makers. |
 | `registry.py` | Loads `labels/*.json` into memory: which addresses and pool ids are RIZE venues, entity names, tokens. Matches by address, never by symbol (impostor « RIZE » tokens exist). |
 | `ccip.py` | Bridge reconciliation: asks the Chainlink CCIP API about every burn, stores the messages, and checks that what was burned on one chain was minted on the other. Also the backlog check used by the unified run. |
+| `clusters.py` | Finds the clusters (connected groups of wallets linked by plain transfers of at least 1,000 RIZE; distributors, collectors and groups above 60 wallets are ignored), picks the main wallet (most RIZE moved to/from exchanges, then traded, then held) and writes `clusters` / `cluster_wallets`. |
 | `entities.py` | The Entities tab: groups addresses by the `entity` field of `labels/entities.json` (and every pool of a venue under the venue's name), adds up what they hold, ranks the entities. Written together with the Top Holders table. Team / tokenomics wallets (category `team`) are left out. |
 | `tokens.py` | Names the « other assets »: every token seen in trades, liquidity moves and pools that nobody named is asked its `symbol()`, `name()` and `decimals()` through Multicall3 on the chain's node. Runs inside every unified run (never blocks it, only looks at what traded since the previous run) and as the command `tokens`, which catches up on the whole history (workflow **Explorize market layer**, command `tokens`). What `labels/tokens.json` says always wins. |
 | `holders.py` | Builds the Top Holders ranking: live `balanceOf` on every chain + governance bonds on Base, written as one atomic snapshot. |
 | `governance.py` | Reads the T-RIZE bonding contract on Base (every bond: owner, bonded, queued, vesting) through Multicall3, and checks it adds up. Also runnable alone as a read-only diagnostic. |
 | `multicall.py` | Reads many contract values in one call through Multicall3 (one failing read never breaks the batch). |
-| `reprocess.py` | The targeted correction behind **Explorize fix labels**: selects transactions (review queue, pool, address, flag, list of hashes, `lp_txs`, `outliers`; the rows it writes carry the reading version `rv`, which makes a long run resumable), re-reads them, rewrites their rows, tells what changed. |
+| `reprocess.py` | The targeted correction behind **Explorize fix labels**: selects transactions (review queue, pool, address, flag, list of hashes, `lp_txs`, `outliers`, `routes`; the rows it writes carry the reading version `rv`, which makes a long run resumable), re-reads them, rewrites their rows, tells what changed. |
 | `anomalies.py` | Writes `anomalies/ANOMALIES.txt`: each anomaly once, grouped by day, identified by a key so it is never repeated. |
 | `checks.py` | The diagnostics behind `probe`, `verify`, `verify-balances`, `inspect`, `balance`, `status`. |
 | `market_check.py` | The diagnostics `trade-check` and `classify` (read-only). |
@@ -296,6 +299,7 @@ Run with `TEST_DATABASE_URL=postgresql://… pytest` against a throwaway Postgre
 | `test_anomalies.py` | The anomaly file: each anomaly once, grouped by day. |
 | `test_reprocess.py` | The targeted correction: selectors, dry run, rewrite after a label change, shared lock. |
 | `test_lp_managers.py` | Every shape of swap + liquidity move in one transaction (V2 burn, JIT bot, unregistered pool, V4 holder), and the whole-history correction: marker, resumable `lp_txs`, `outliers`. |
+| `test_zap_routes.py` | Four real Base transactions read on-chain: a zap through an unlisted Uniswap V4 manager, a relay that forwards a Collect, a buy leg and a sell leg, a dollar-millionth swap: no wrong price, no relay taken for a pool. |
 | `__init__.py` | Marks the folder as a Python package. |
 
 ## The website side (repository TOKERIZE)
@@ -310,6 +314,11 @@ The page and its API live in the **TOKERIZE** repository; they only read the dat
 | `transfers.js` | `api/explorize/` | The Transfers table: raw, or one line per event (trade, liquidity move, bridge message, plain transfer, CEX IN / CEX OUT / CEX NTRAL), with filters (time, RIZE and USD range, from / to wallet or entity). The USD filter compares the exact value recorded for a trade and amount × current price for every other line. Also answers `?suggest=` for the search boxes of the quick filters. |
 | `market.js` | `api/explorize/` | Trades, liquidity moves, pools and bridge messages for the market tabs. |
 | `wallet.js` | `api/explorize/` | One wallet: balance per chain, governance bonds, label, and the daily balance history for the chart. |
+| `analysis.js` | `api/explorize/` | The Analysis Dashboard leaderboard (Market Pressure Identifyer): per wallet or per cluster, over a period, ranked in RIZE or USD by TOP BUY + CEX OUT, TOP SELL + CEX IN, BUY / SELL PRESSURE, CEX IN or CEX OUT. |
+| `clusters.js` | `api/explorize/` | The Clusters tab and the page of one cluster (holdings, buys, sells, exchange flows, wallet by wallet). |
+| `pnl.js`, `_pnl.js` | `api/explorize/` | Is a wallet or a cluster profitable when it trades RIZE? Whole history of its trades (never a period), average-price method: realized gains in dollars (bought then sold), realized RIZE gains (sold then bought back), and the same two unrealized at the current price; « Unknown » when there is no trade or only sells. Also added to every line of `analysis.js`. |
+| `group.js` | `api/explorize/` | The RIZE balance chart of a cluster or an entity: the wallet chart added up over all its addresses. |
+| `_flows.js` | `api/explorize/` | Shared SQL of the buy / sell / CEX IN / CEX OUT figures per wallet (used by `analysis.js` and `clusters.js`). |
 | `tx.js` | `api/explorize/` | Every RIZE transfer of one transaction. |
 | `holders.js` | `api/explorize/` | The Top Holders ranking, page by page. |
 | `_party.js` | `api/explorize/` | « Who » filters shared by Transfers and Trades: a wallet or an entity (every address tagged with it, and the pools of a venue), plus the name search. |
