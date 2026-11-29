@@ -103,7 +103,7 @@ def run_unified_command(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="indexer", description=__doc__)
     p.add_argument("command", choices=["init-db", "probe", "find-start", "sync", "verify", "verify-balances", "inspect", "balance", "status",
-                                          "enrich", "snapshot", "discover", "ccip", "ccip-gaps", "repair", "reprocess", "report", "tokens", "unified"])
+                                          "enrich", "snapshot", "discover", "ccip", "ccip-gaps", "repair", "reprocess", "report", "tokens", "unified", "clusters"])
     p.add_argument("--chain", default="all")
     p.add_argument("--max-minutes", type=float, default=None,
                    help="stop cleanly after this many minutes (progress is saved)")
@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tx-file", default=None, help="reprocess: text file with one transaction per line")
     p.add_argument("--lp-txs", action="store_true", help="reprocess: every transaction with liquidity moves stored by an older reading (resumable)")
     p.add_argument("--outliers", action="store_true", help="reprocess: trades of an older reading priced far from the median of their day (resumable)")
+    p.add_argument("--routes", action="store_true", help="reprocess: trades of an older reading that are routes the current reading can change (resumable)")
     p.add_argument("--dry-run", action="store_true", help="reprocess: only say what would be re-read")
     args = p.parse_args(argv)
     chains = config.select_chains(args.chain)
@@ -160,6 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "report":
         enrich_mod.report(conn, log)
         return 0
+    if args.command == "clusters":                       # rebuild the clusters now (the unified run does it every few hours)
+        from . import clusters as clusters_mod
+        db.init_schema(conn)                              # the two cluster tables are created on first use
+        res = clusters_mod.update(conn, log, force=True)
+        log(f"clusters: {res}")
+        return 0
     if args.command == "tokens":
         from . import tokens as tokens_mod
         clients = {c.key: make_client(c) for c in chains}
@@ -179,11 +186,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "reprocess":
         from .reprocess import build_selection
         selection = build_selection(args.reasons, args.pool, args.address, args.flags, args.tx, args.tx_file,
-                                      lp_txs=args.lp_txs, outliers=args.outliers)
+                                      lp_txs=args.lp_txs, outliers=args.outliers, routes=args.routes)
         if selection.empty():
-            raise SystemExit("reprocess: nothing selected (give --reasons, --pool, --address, --flags, --tx, --tx-file, --lp-txs or --outliers)")
+            raise SystemExit("reprocess: nothing selected (give --reasons, --pool, --address, --flags, --tx, --tx-file, --lp-txs, --outliers or --routes)")
         log(f"reprocess: reasons={list(selection.reasons)} pools={list(selection.pools)} addresses={list(selection.addresses)} "
-            f"flags={list(selection.flags)} listed transactions={len(selection.txs)} lp_txs={selection.lp_txs} outliers={selection.outliers}"
+            f"flags={list(selection.flags)} listed transactions={len(selection.txs)} lp_txs={selection.lp_txs} outliers={selection.outliers} routes={selection.routes}"
             f"{' (dry run)' if args.dry_run else ''}")
     for c in chains:
         try:
