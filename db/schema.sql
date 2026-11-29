@@ -285,11 +285,32 @@ CREATE TABLE IF NOT EXISTS unified_runs (
 );
 CREATE INDEX IF NOT EXISTS unified_runs_ok_idx ON unified_runs (ok, started_at DESC);
 
+-- Clusters: wallets one wallet fed with RIZE through plain transfers (see indexer/clusters.py). Rebuilt whole, every few hours.
+CREATE TABLE IF NOT EXISTS clusters (
+  cluster_id  text          PRIMARY KEY,            -- 0x + the main wallet, 40 hex characters
+  name        text          NOT NULL,               -- "Cluster 0x8bf"
+  main        bytea         NOT NULL,
+  members     integer       NOT NULL,
+  held        numeric(78,0) NOT NULL DEFAULT 0,     -- RIZE held by all the members, all chains, at the last balances read
+  basis       text          NOT NULL,               -- why that wallet is the main one: cex | trade | size
+  updated_at  timestamptz   NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS cluster_wallets (
+  wallet      bytea PRIMARY KEY,
+  cluster_id  text  NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cluster_wallets_cluster_idx ON cluster_wallets (cluster_id);
+CREATE TABLE IF NOT EXISTS clusters_meta (
+  id          smallint    PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  updated_at  timestamptz NOT NULL,
+  summary     jsonb
+);
+
 -- The site connects with a read-only role; give it the new tables (no-op if the role does not exist).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'explorize_ro') THEN
-    GRANT SELECT ON bonds, holders, holders_meta, pools, trades, liquidity_events, pool_snapshots, enrich_state, enrich_review, ccip_messages, ccip_checked, venues, tokens, unified_runs, entity_holdings, entity_members TO explorize_ro;
+    GRANT SELECT ON bonds, holders, holders_meta, pools, trades, liquidity_events, pool_snapshots, enrich_state, enrich_review, ccip_messages, ccip_checked, venues, tokens, unified_runs, entity_holdings, entity_members, clusters, cluster_wallets, clusters_meta TO explorize_ro;
   END IF;
 END
 $$;
