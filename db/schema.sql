@@ -306,11 +306,56 @@ CREATE TABLE IF NOT EXISTS clusters_meta (
   summary     jsonb
 );
 
+-- Bond flows: the RIZE going into / out of governance bonds, attributed to the OWNER of each bond (see indexer/bond_flows.py).
+-- With the transfers (held) they give a wallet's exact "held + bonded" at any day.
+CREATE TABLE IF NOT EXISTS bond_owner (
+  nft_id        integer       PRIMARY KEY,
+  owner         bytea         NOT NULL,                 -- the BondNFT is soulbound: the owner at creation is the owner for ever
+  created_at    timestamptz   NOT NULL,
+  block_number  bigint        NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bond_owner_owner_idx ON bond_owner (owner);
+CREATE TABLE IF NOT EXISTS bond_flows (
+  tx_hash       bytea         NOT NULL,
+  log_index     integer       NOT NULL,                 -- the log of the governance event (for an increase: the position in the call data)
+  kind          text          NOT NULL,                 -- create | increase | release | claw
+  nft_id        integer       NOT NULL,
+  owner         bytea         NOT NULL,
+  block_number  bigint        NOT NULL,
+  block_time    timestamptz   NOT NULL,
+  delta         numeric(78,0) NOT NULL,                 -- + RIZE entering the bond, - RIZE leaving the contract
+  PRIMARY KEY (tx_hash, log_index, kind)
+);
+CREATE INDEX IF NOT EXISTS bond_flows_owner_idx ON bond_flows (owner, block_time);
+CREATE INDEX IF NOT EXISTS bond_flows_block_idx ON bond_flows (block_number);
+CREATE INDEX IF NOT EXISTS bond_flows_nft_idx   ON bond_flows (nft_id);
+CREATE TABLE IF NOT EXISTS bond_flows_skipped (        -- deposits that no event nor call data explained (written once as an anomaly)
+  tx_hash   bytea PRIMARY KEY,
+  paid      numeric(78,0),
+  booked    numeric(78,0)
+);
+CREATE TABLE IF NOT EXISTS bond_flows_state (
+  id             smallint    PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  last_block     bigint,                                 -- scanned up to here (Base)
+  complete       boolean     NOT NULL DEFAULT false,     -- true once the scan has reached the synced head (history fully read)
+  checked_block  bigint,                                 -- Top Holders snapshot block of the last check against the contract
+  mismatches     integer,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS bond_flow_diffs (           -- bonds whose flows differ from bonded + queued on the contract at checked_block
+  nft_id        integer       PRIMARY KEY,
+  owner         bytea,
+  flows         numeric(78,0) NOT NULL,
+  contract      numeric(78,0) NOT NULL,
+  block_number  bigint        NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bond_flow_diffs_owner_idx ON bond_flow_diffs (owner);
+
 -- The site connects with a read-only role; give it the new tables (no-op if the role does not exist).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'explorize_ro') THEN
-    GRANT SELECT ON bonds, holders, holders_meta, pools, trades, liquidity_events, pool_snapshots, enrich_state, enrich_review, ccip_messages, ccip_checked, venues, tokens, unified_runs, entity_holdings, entity_members, clusters, cluster_wallets, clusters_meta TO explorize_ro;
+    GRANT SELECT ON bonds, holders, holders_meta, pools, trades, liquidity_events, pool_snapshots, enrich_state, enrich_review, ccip_messages, ccip_checked, venues, tokens, unified_runs, entity_holdings, entity_members, clusters, cluster_wallets, clusters_meta, bond_owner, bond_flows, bond_flows_skipped, bond_flows_state, bond_flow_diffs TO explorize_ro;
   END IF;
 END
 $$;
