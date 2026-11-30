@@ -18,3 +18,6 @@
 
 ## 2026-11-26
 17:21Z  NOT PUBLISHED          the run stopped on an error (DeadlockDetected); see the workflow log   [key=error:DeadlockDetected:2026-11-26]
+
+## 2026-11-30
+04:31Z  NOT PUBLISHED          the run stopped on an error (HTTPError); see the workflow log   [key=error:HTTPError:2026-11-30]
