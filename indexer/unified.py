@@ -29,6 +29,8 @@ Order of the run
   6. top holders    ONCE A DAY (RANKING_EVERY_HOURS, 24 by default; always on the very first run): governance read + ranking =
                     balances + bonds (Base), written to holders / bonds for the same Base block as everything else. The other runs
                     keep the published table untouched, with its own date ("updated Xh ago")
+  6a. bond flows    the RIZE entering / leaving the governance bonds, attributed to each bond's owner (Base events), then checked
+                    against the bonds just read: never blocks the run
   6b. clusters      wallets fed by one wallet through plain transfers, rebuilt every CLUSTERS_EVERY_HOURS (6): never blocks the run
   7. checks         alignment of every table, then the run is recorded and published
 
@@ -46,7 +48,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg2
 import psycopg2.extras
 
-from . import clusters as clusters_mod, config, db, enrich as enrich_mod, entities as entities_mod, holders as holders_mod, tokens as tokens_mod
+from . import bond_flows as bond_flows_mod, clusters as clusters_mod, config, db, enrich as enrich_mod, entities as entities_mod, holders as holders_mod, tokens as tokens_mod
 from .ccip import bridge_report, ccip_backlog, ccip_sync
 from .multicall import SEL_BALANCE_OF, call_address, dec_uint, multicall
 from .registry import Registry
@@ -449,6 +451,16 @@ def run_unified(conn, chains_list: list[config.Chain], clients: dict, reg: Regis
         log(f"Top Holders table: kept as published ({why})")
         summary["holders"] = {"rebuilt": False, "reason": why}
     tick("top holders")
+
+    # 6a. bond flows (events of the governance contract, for the exact "held + bonded" history); a failure is only logged ------------
+    try:
+        if "base" in clients and "base" in chains:
+            summary["bond_flows"] = bond_flows_mod.update(conn, clients["base"], chains["base"], log, anoms, max_seconds=left(0.5))
+    except Exception as e:  # noqa: BLE001 - a view on top of the transfers, never part of the alignment
+        conn.rollback()
+        summary["bond_flows"] = {"scanned": False, "error": type(e).__name__}
+        log(f"Bond flows: not updated ({type(e).__name__}); the published ones are kept")
+    tick("bond flows")
 
     # 6b. clusters (wallets fed by one wallet): rebuilt every few hours; a failure is only logged, it never blocks the publication ---
     try:
