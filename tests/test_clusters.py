@@ -29,7 +29,7 @@ def seed(conn):
         tx(cur, CEX, MAIN, 5_000_000 * E18)                           # main withdrew from the exchange
         for m in (M1, M2, M3):
             tx(cur, MAIN, m, 2_000 * E18)                             # and fed three wallets
-        tx(cur, MAIN, STRANGER1, 10 * E18)                            # below the threshold: not linked
+        tx(cur, MAIN, STRANGER1, 1)                                   # even 1 wei links two wallets (no minimum any more)
         tx(cur, STRANGER1, POOL, 5_000 * E18)                         # pool: never a member
         tx(cur, STRANGER2, POOL, 5_000 * E18)
         tx(cur, M1, POOL, 5_000 * E18)
@@ -44,12 +44,12 @@ def test_a_cluster_is_found_named_after_its_main_wallet_and_stored(conn):
     assert len(cl) == 1
     c = cl[0]
     assert c["id"] == MAIN and c["name"] == "Cluster 0x8bf" and c["basis"] == "cex"
-    assert {w.hex() for w in c["members"]} == {x[2:] for x in (MAIN, M1, M2, M3)}
+    assert {w.hex() for w in c["members"]} == {x[2:] for x in (MAIN, M1, M2, M3, STRANGER1)}
     assert c["held"] == 37 * E18
     clusters.store(conn, cl); conn.commit()
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM cluster_wallets WHERE cluster_id = %s", (MAIN,))
-        assert cur.fetchone()[0] == 4
+        assert cur.fetchone()[0] == 5
 
 
 def test_bridges_trades_and_distributors_do_not_link_wallets(conn):
@@ -87,3 +87,14 @@ def test_update_rebuilds_only_when_due(conn):
     assert r["rebuilt"] and r["clusters"] == 1
     assert clusters.update(conn, msgs.append, NOW)["rebuilt"] is False
     assert clusters.update(conn, msgs.append, NOW, force=True)["rebuilt"] is True
+
+
+def test_bonding_in_the_governance_contract_never_links_two_wallets(conn):
+    seed(conn)
+    gov = "0x5a134098bdbeb05da9eac35439c5624547ed26ee"
+    with conn.cursor() as cur:
+        tx(cur, STRANGER2, gov, 500 * E18)                  # two strangers bond RIZE in the same contract
+        tx(cur, gov, "0x" + "e3" * 20, 500 * E18)           # and one of them gets RIZE back from it
+    conn.commit()
+    ids = [c["id"] for c in clusters.build(conn)]
+    assert ids == [MAIN]
