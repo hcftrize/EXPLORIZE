@@ -103,7 +103,7 @@ def run_unified_command(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="indexer", description=__doc__)
     p.add_argument("command", choices=["init-db", "probe", "find-start", "sync", "verify", "verify-balances", "inspect", "balance", "status",
-                                          "enrich", "snapshot", "discover", "ccip", "ccip-gaps", "repair", "reprocess", "report", "tokens", "unified", "clusters"])
+                                          "enrich", "snapshot", "discover", "ccip", "ccip-gaps", "repair", "reprocess", "report", "tokens", "unified", "clusters", "bond-flows"])
     p.add_argument("--chain", default="all")
     p.add_argument("--max-minutes", type=float, default=None,
                    help="stop cleanly after this many minutes (progress is saved)")
@@ -166,6 +166,22 @@ def main(argv: list[str] | None = None) -> int:
         db.init_schema(conn)                              # the two cluster tables are created on first use
         res = clusters_mod.update(conn, log, force=True)
         log(f"clusters: {res}")
+        return 0
+    if args.command == "bond-flows":                      # read the governance events now (first backfill, or a rebuild with --rebuild)
+        from . import bond_flows as bond_flows_mod
+        db.init_schema(conn)
+        base = {c.key: c for c in chains}.get("base")
+        if base is None:
+            raise SystemExit("bond-flows works on Base: use --chain all or --chain base")
+        if args.rebuild:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM bond_flows; DELETE FROM bond_owner; DELETE FROM bond_flows_skipped; DELETE FROM bond_flows_state; DELETE FROM bond_flow_diffs")
+            conn.commit()
+        anoms: list = []
+        res = bond_flows_mod.update(conn, make_client(base), base, log, anoms, max_seconds=float(os.environ.get("BOND_FLOWS_SECONDS") or 3000))
+        for _, kind, detail in anoms[:30]:
+            log(f"  anomaly: {kind}: {detail}")
+        log(f"bond-flows: {res}")
         return 0
     if args.command == "tokens":
         from . import tokens as tokens_mod
