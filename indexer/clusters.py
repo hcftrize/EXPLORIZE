@@ -2,7 +2,7 @@
 
 What links two wallets
   A "TX" event of the Transfers feed (a plain RIZE transfer: not a trade, not a liquidity move, not a bridge message, not a mint or a
-  burn) of at least MIN_AMOUNT RIZE from one wallet to another. Both ends must be ordinary wallets: exchanges, pools, routers, bridges,
+  burn) of any amount above zero (MIN_AMOUNT = 1 wei) from one wallet to another. Both ends must be ordinary wallets: exchanges, pools, routers, bridges,
   protocols and every other labelled venue are left out, so a cluster never "connects" two strangers through a shared exchange.
   Two guards against distributors: a wallet that pays more than MAX_FANOUT different wallets (an airdrop, a payroll contract) or is paid
   by more than MAX_FANOUT different wallets (a collector) links nobody, and a group larger than MAX_MEMBERS is dropped.
@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg2
 
 E18 = 10 ** 18
-MIN_AMOUNT = 1000 * E18          # RIZE sent from one wallet to another to link them
+MIN_AMOUNT = 1                   # any RIZE amount above zero (1 wei) sent from one wallet to another links them
 MAX_FANOUT = 40                  # distinct partners above which a wallet is a distributor / collector, not a member
 MAX_MEMBERS = 60                 # a bigger group is not reported
 CLUSTERS_EVERY_HOURS = 6.0
@@ -33,10 +33,11 @@ CLUSTERS_EVERY_HOURS = 6.0
 MEMBER_CATEGORIES = ("team", "other")
 CEX_CATEGORIES = ("cex", "exchange")
 ZERO = bytes(20)
+GOVERNANCE = bytes.fromhex("5a134098bdbeb05da9eac35439c5624547ed26ee")     # GovernanceBonding (Base): bonding RIZE never links two wallets
 
 
 def _excluded(conn) -> set[bytes]:
-    out = {ZERO}
+    out = {ZERO, GOVERNANCE}
     with conn.cursor() as cur:
         cur.execute("SELECT address FROM labels WHERE category <> ALL(%s)", (list(MEMBER_CATEGORIES),))
         out.update(bytes(r[0]) for r in cur.fetchall())
