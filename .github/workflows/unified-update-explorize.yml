@@ -34,6 +34,7 @@ jobs:
       MAX_MINUTES: ${{ inputs.max_minutes }}
       RPC_BATCH_SIZE: "10"
       STORAGE_LIMIT_MB: ${{ vars.STORAGE_LIMIT_MB || '4500' }}
+      CLUSTERS_EVERY_HOURS: ${{ vars.CLUSTERS_EVERY_HOURS || '0' }}     # 0 = rebuild the clusters at every run; a repository variable of this name changes it without editing this file
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
