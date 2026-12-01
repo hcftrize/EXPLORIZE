@@ -21,3 +21,6 @@
 
 ## 2026-11-30
 04:31Z  NOT PUBLISHED          the run stopped on an error (HTTPError); see the workflow log   [key=error:HTTPError:2026-11-30]
+
+## 2026-12-01
+03:02Z  NOT PUBLISHED          the run stopped on an error (HTTPError); see the workflow log   [key=error:HTTPError:2026-12-01]
