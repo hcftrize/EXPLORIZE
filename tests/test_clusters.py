@@ -98,3 +98,11 @@ def test_bonding_in_the_governance_contract_never_links_two_wallets(conn):
     conn.commit()
     ids = [c["id"] for c in clusters.build(conn)]
     assert ids == [MAIN]
+
+
+def test_update_logs_where_the_time_goes(conn):
+    seed(conn)
+    msgs = []
+    r = clusters.update(conn, msgs.append, NOW)
+    assert set(r["timings"]) == {"exclusions", "links read", "groups", "members stats", "store"}
+    assert any("store" in m and "links read" in m for m in msgs)
