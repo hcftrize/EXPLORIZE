@@ -31,7 +31,7 @@ Order of the run
                     keep the published table untouched, with its own date ("updated Xh ago")
   6a. bond flows    the RIZE entering / leaving the governance bonds, attributed to each bond's owner (Base events), then checked
                     against the bonds just read: never blocks the run
-  6b. clusters      wallets fed by one wallet through plain transfers, rebuilt every CLUSTERS_EVERY_HOURS from the stored links (cluster_edges): never blocks the run
+  6b. clusters      wallets fed by one wallet through plain transfers, rebuilt every CLUSTERS_EVERY_HOURS (6): never blocks the run
   7. checks         alignment of every table, then the run is recorded and published
 
 Not in this run: the very first backfill of a chain, and a long catch-up after days offline. Those keep their own commands
@@ -464,7 +464,7 @@ def run_unified(conn, chains_list: list[config.Chain], clients: dict, reg: Regis
 
     # 6b. clusters (wallets fed by one wallet): rebuilt every few hours; a failure is only logged, it never blocks the publication ---
     try:
-        summary["clusters"] = clusters_mod.update(conn, log, tx_now, synced_until=min((t["time"] for t in targets.values()), default=None))
+        summary["clusters"] = clusters_mod.update(conn, log, tx_now)
     except Exception as e:  # noqa: BLE001 - the clusters are a view on top of the transfers, never part of the alignment
         conn.rollback()
         summary["clusters"] = {"rebuilt": False, "error": type(e).__name__}
