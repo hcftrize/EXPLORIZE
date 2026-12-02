@@ -33,6 +33,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import psycopg2
+from psycopg2.extras import execute_values
 
 E18 = 10 ** 18
 MIN_AMOUNT = 1                   # any RIZE amount above zero (1 wei) sent from one wallet to another links them
@@ -276,14 +277,16 @@ def build(conn, max_fanout: int = MAX_FANOUT, max_members: int = MAX_MEMBERS, no
 
 
 def store(conn, clusters: list[dict], summary: dict | None = None) -> None:
+    """Replace the published clusters, in the caller's transaction. Rows go in a few big statements: one INSERT per row (5,000+ of them)
+    cost minutes in round trips to the database from the runner."""
     with conn.cursor() as cur:
         cur.execute("DELETE FROM cluster_wallets")
         cur.execute("DELETE FROM clusters")
-        for c in clusters:
-            cur.execute("INSERT INTO clusters (cluster_id, name, main, members, held, basis) VALUES (%s,%s,%s,%s,%s,%s)",
-                        (c["id"], c["name"], psycopg2.Binary(c["main"]), len(c["members"]), c["held"], c["basis"]))
-            cur.executemany("INSERT INTO cluster_wallets (wallet, cluster_id) VALUES (%s,%s)",
-                            [(psycopg2.Binary(w), c["id"]) for w in c["members"]])
+        execute_values(cur, "INSERT INTO clusters (cluster_id, name, main, members, held, basis) VALUES %s",
+                       [(c["id"], c["name"], psycopg2.Binary(c["main"]), len(c["members"]), c["held"], c["basis"]) for c in clusters],
+                       page_size=1000)
+        execute_values(cur, "INSERT INTO cluster_wallets (wallet, cluster_id) VALUES %s",
+                       [(psycopg2.Binary(w), c["id"]) for c in clusters for w in c["members"]], page_size=2000)
         cur.execute("""INSERT INTO clusters_meta (id, updated_at, summary) VALUES (1, now(), %s)
                        ON CONFLICT (id) DO UPDATE SET updated_at = now(), summary = EXCLUDED.summary""",
                     (json.dumps(summary or {}),))
