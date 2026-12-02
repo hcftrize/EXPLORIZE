@@ -300,6 +300,22 @@ CREATE TABLE IF NOT EXISTS cluster_wallets (
   cluster_id  text  NOT NULL
 );
 CREATE INDEX IF NOT EXISTS cluster_wallets_cluster_idx ON cluster_wallets (cluster_id);
+-- The links the clusters are made of: "A sent RIZE to B" in a plain transfer (not a trade, a liquidity move or a bridge message), for the
+-- transfers older than a few hours. Labels are NOT applied here (they are, at every run, when the groups are made). Always rebuildable
+-- from `transfers`; the state row says up to when it is settled and when it was last rebuilt whole.
+CREATE TABLE IF NOT EXISTS cluster_edges (
+  a  bytea NOT NULL,
+  b  bytea NOT NULL,
+  PRIMARY KEY (a, b)
+);
+CREATE TABLE IF NOT EXISTS cluster_edges_state (
+  id            smallint    PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  settled_until timestamptz NOT NULL,
+  refreshed_at  timestamptz NOT NULL,
+  n_trades      bigint      NOT NULL,                  -- trades, liquidity moves and bridge messages recorded up to settled_until:
+  n_liquidity   bigint      NOT NULL,                  -- if one of these counts changes, an old transaction was re-classified
+  n_ccip        bigint      NOT NULL
+);
 CREATE TABLE IF NOT EXISTS clusters_meta (
   id          smallint    PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   updated_at  timestamptz NOT NULL,
