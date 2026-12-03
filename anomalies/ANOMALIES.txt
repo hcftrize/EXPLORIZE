@@ -30,3 +30,4 @@
 
 ## 2026-12-03
 12:51Z  NOT PUBLISHED          the run stopped on an error (HTTPError); see the workflow log   [key=error:HTTPError:2026-12-03]
+15:01Z  NOT PUBLISHED          the run stopped on an error (RpcError); see the workflow log   [key=error:RpcError:2026-12-03]
